@@ -4,6 +4,7 @@ import json
 import os
 from pathlib import Path
 import time
+import subprocess
 
 import updater
 
@@ -42,7 +43,30 @@ def indicator(current, tag):
     current, candidate = updater.version(current), updater.version(tag) if isinstance(tag, str) else None
     if not candidate or not current or candidate <= current:
         return {'text': ''}
-    return {'text': '↻', 'tooltip': f'Доступно обновление g8d {tag}\nОткрыть «О системе»'}
+    return {'text': '●', 'class': 'available', 'tooltip': f'Доступно обновление g8d {tag}\nОткрыть «О системе»'}
+
+
+
+def notify_update(current, tag, path):
+    """All outputs share one persistent notification per release."""
+    if not indicator(current, tag)['text']:return False
+    path.parent.mkdir(parents=True, exist_ok=True)
+    with path.open('a+') as stream:
+        fcntl.flock(stream, fcntl.LOCK_EX)
+        stream.seek(0)
+        try:state = json.load(stream)
+        except ValueError:state = {}
+        previous = updater.version(state.get('tag', '')) if isinstance(state, dict) else None
+        if previous and previous >= updater.version(tag):return False
+        try:
+            subprocess.run(['notify-send', '--app-name=hyprland-g8d',
+                            '--icon=software-update-available', '--expire-time=15000',
+                            'Доступно обновление графической оболочки',
+                            f'hyprland-g8d {tag}\nНажми синий кружок на панели, чтобы открыть обновление.'],
+                           check=True, timeout=5, stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL)
+        except (OSError, subprocess.SubprocessError):return False
+        stream.seek(0);stream.truncate();json.dump({'tag': tag}, stream)
+        return True
 
 
 def main():
@@ -56,7 +80,12 @@ def main():
             current = (updater.ROOT / 'VERSION').read_text().strip()
         except OSError:
             current = ''
-        value = indicator(current, check(cache, time.time()))
+        tag = check(cache, time.time())
+        value = indicator(current, tag)
+        try:
+            notify_update(current, tag, Path(os.environ.get('XDG_STATE_HOME', str(Path.home() / '.local/state'))) / 'hyprland-g8d/update-notifications.json')
+        except OSError:
+            pass
         if value != last:
             print(json.dumps(value, ensure_ascii=False), flush=True)
             last = value

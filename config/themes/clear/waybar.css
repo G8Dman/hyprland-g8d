@@ -26,3 +26,18 @@ tooltip label { text-shadow: none; }
 #workspaces button.active label { color: inherit; }
 #workspaces .workspace-label { padding-right: 2px; }
 #workspaces .taskbar-window { padding: 0 2px; }
+
+/* Update alert stays blue in every appearance mode. */
+@keyframes g8d-update-blink {
+    0% { opacity: 1; }
+    50% { opacity: 0.25; }
+    100% { opacity: 1; }
+}
+#custom-update.available {
+    color: #359bff;
+    font-family: "DejaVu Sans";
+    font-size: 19px;
+    padding: 0 12px;
+    text-shadow: none;
+    animation: g8d-update-blink 1.4s ease-in-out infinite;
+}
