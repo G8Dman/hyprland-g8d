@@ -1,6 +1,7 @@
 #!/usr/bin/env python3
 """Lock/sleep/display hooks preserve the selected system power profile."""
 import os
+import fcntl
 import json
 from pathlib import Path
 import subprocess
@@ -59,6 +60,36 @@ def wake_outputs():
     subprocess.run(['hyprctl','dispatch','hl.dsp.dpms({action="enable"})'],check=True,timeout=5)
 
 
+
+def repair_waybar():
+    """A living Waybar can lose one layer during output hotplug on resume."""
+    import waybar_compat
+    runtime=os.environ.get('XDG_RUNTIME_DIR')
+    if not runtime:return
+    with (Path(runtime)/'g8d-waybar-recovery.lock').open('a') as lock:
+        try:fcntl.flock(lock,fcntl.LOCK_EX|fcntl.LOCK_NB)
+        except BlockingIOError:return
+        time.sleep(2)
+        def read(kind):
+            result=subprocess.run(['hyprctl','-j',*kind],check=True,capture_output=True,text=True,timeout=3)
+            return json.loads(result.stdout)
+        monitors=read(['monitors','all']);layers=read(['layers'])
+        config=json.loads((ROOT/'waybar.json').read_text())
+        for process in psutil.process_iter(['name']):
+            try:
+                if process.info['name']!='waybar':continue
+                env=process.environ()
+                if env.get('G8D_WAYBAR_CONFIG')!=str(ROOT/'waybar.json') or env.get('G8D_REAL_HYPRLAND_INSTANCE_SIGNATURE')!=os.environ.get('HYPRLAND_INSTANCE_SIGNATURE'):continue
+                missing=waybar_compat.missing_outputs(monitors,layers,process.pid,config)
+                if missing:
+                    best_effort(lambda:trace('record','waybar_missing_outputs',outputs=missing,pid=process.pid))
+                    waybar_compat.reload_process(process)
+                    time.sleep(2)
+                    remaining=waybar_compat.missing_outputs(read(['monitors','all']),read(['layers']),process.pid,config)
+                    best_effort(lambda:trace('record','waybar_recovery_finished',missing=remaining,pid=process.pid))
+            except psutil.Error:continue
+
+
 def main(action):
     if action=='is-locked':return 0 if locked() else 1
     best_effort(lambda:trace('record','power_hook',phase=action))
@@ -75,11 +106,13 @@ def main(action):
     elif action in ('resume','wake'):
         best_effort(lambda:trace('record','resume_hook_start'))
         # Never reload the compositor while DRM outputs are being recreated.
-        if wait_for_outputs():
+        ready=wait_for_outputs()
+        if ready:
             best_effort(wake_outputs)
         else:
             best_effort(lambda:trace('record','resume_outputs_not_ready'))
         best_effort(power_profiles.restore)
+        if ready:best_effort(repair_waybar)
         best_effort(lambda:trace('snapshot','resume_hook_finished'))
     elif action=='restore':best_effort(power_profiles.restore)
     else:raise ValueError('Unknown power action')

@@ -78,9 +78,9 @@ class DesktopRegressions(unittest.TestCase):
             session_power.main('suspend');checkpoint.assert_called_once();run.assert_called_once_with(['systemctl','suspend'],check=True)
 
     def test_resume_restores_profile_and_wakes_displays(self):
-        with patch.object(session_power,'wait_for_outputs',return_value=True),patch.object(power_profiles,'restore') as restore,patch.object(session_power.subprocess,'run') as run:
+        with patch.object(session_power,'repair_waybar') as repair,patch.object(session_power,'wait_for_outputs',return_value=True),patch.object(power_profiles,'restore') as restore,patch.object(session_power.subprocess,'run') as run:
             session_power.main('resume');restore.assert_called_once()
-            self.assertIn('enable',run.call_args.args[0][-1])
+            self.assertIn('enable',run.call_args.args[0][-1]);repair.assert_called_once()
 
     def test_resume_waits_for_two_valid_matching_monitor_states(self):
         ready=(('eDP-1',1920,1080,1),('HDMI-A-1',2560,1440,1))
@@ -106,5 +106,21 @@ class DesktopRegressions(unittest.TestCase):
         text=(ROOT/'config/hypridle.conf').read_text()
         self.assertIn('session_power.py wake',text)
         self.assertNotIn('on-resume = hyprctl',text)
+
+    def test_missing_hdmi_panel_is_reloaded_and_verified_without_compositor_reload(self):
+        from unittest.mock import Mock
+        import waybar_compat
+        monitors=[{'name':'HDMI-A-1','width':2560,'height':1440}]
+        surface={'HDMI-A-1':{'levels':{'2':[{'namespace':'waybar','pid':42,'w':2560,'h':36}]}}}
+        with tempfile.TemporaryDirectory() as directory:
+            root=Path(directory);(root/'waybar.json').write_text('{}')
+            process=Mock();process.pid=42;process.info={'name':'waybar'}
+            process.environ.return_value={'G8D_WAYBAR_CONFIG':str(root/'waybar.json'),'G8D_REAL_HYPRLAND_INSTANCE_SIGNATURE':'real'}
+            replies=[Mock(stdout=json.dumps(data)) for data in (monitors,{},monitors,surface)]
+            with patch.object(session_power,'ROOT',root),patch.dict(os.environ,{'XDG_RUNTIME_DIR':directory,'HYPRLAND_INSTANCE_SIGNATURE':'real'}),patch.object(session_power.time,'sleep'),patch.object(session_power.psutil,'process_iter',return_value=[process]),patch.object(session_power.subprocess,'run',side_effect=replies) as run,patch.object(waybar_compat,'reload_process') as reload,patch.object(session_power,'trace') as trace:
+                session_power.repair_waybar()
+                reload.assert_called_once_with(process)
+                self.assertEqual([call.args[0] for call in run.call_args_list],[['hyprctl','-j','monitors','all'],['hyprctl','-j','layers']]*2)
+                self.assertEqual(trace.call_args.kwargs['missing'],[])
 
 if __name__=='__main__':unittest.main()

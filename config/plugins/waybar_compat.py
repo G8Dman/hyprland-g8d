@@ -51,6 +51,20 @@ def reload_process(process):
     owner.send_signal(signal.SIGUSR2)
 
 
+
+def missing_outputs(monitors, layers, pid, config):
+    """Check the default all-output panel; respect explicit visibility/output rules."""
+    if not isinstance(config,dict) or 'output' in config or config.get('start_hidden') or config.get('mode') in ('hide','invisible'):return []
+    active=[m for m in monitors if not m.get('disabled') and m.get('dpmsStatus',True) and m.get('mirrorOf','none') in ('none',None,-1)]
+    if any(m.get('width',0)<=0 or m.get('height',0)<=0 for m in active):return []
+    missing=[]
+    for monitor in active:
+        levels=layers.get(monitor['name'],{}).get('levels',{})
+        found=any(layer.get('namespace')=='waybar' and layer.get('pid')==pid and layer.get('w',0)>0 and layer.get('h',0)>0 for group in levels.values() for layer in group)
+        if not found:missing.append(monitor['name'])
+    return missing
+
+
 def main():
     parser=argparse.ArgumentParser();parser.add_argument('-c','--config',required=True,type=Path);parser.add_argument('-s','--style',required=True,type=Path)
     args=parser.parse_args()

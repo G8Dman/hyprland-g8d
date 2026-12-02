@@ -54,3 +54,24 @@ class WaybarCompatibility(unittest.TestCase):
                 self.assertIn('restarting panel only',out);self.assertEqual(child.returncode,0)
             finally:
                 if child.poll() is None:child.kill();child.communicate()
+
+    def test_missing_surface_detected_even_while_process_is_alive(self):
+        monitors=[{'name':name,'width':1920,'height':1080} for name in ('eDP-1','HDMI-A-1')]
+        panel={'namespace':'waybar','pid':42,'w':1920,'h':36}
+        layers={'eDP-1':{'levels':{'2':[panel]}},'HDMI-A-1':{'levels':{'2':[{**panel,'pid':99}]}}}
+        self.assertEqual(compat.missing_outputs(monitors,layers,42,{}),['HDMI-A-1'])
+        layers['HDMI-A-1']['levels']['2'].append(panel)
+        self.assertEqual(compat.missing_outputs(monitors,layers,42,{}),[])
+
+    def test_transient_zero_size_defers_panel_recovery(self):
+        monitors=[{'name':'eDP-1','width':1920,'height':1080},{'name':'HDMI-A-1','width':0,'height':0}]
+        self.assertEqual(compat.missing_outputs(monitors,{},42,{}),[])
+
+    def test_disabled_off_and_mirrored_outputs_do_not_need_panels(self):
+        monitors=[{'name':'off','width':1920,'height':1080,'dpmsStatus':False},{'name':'disabled','disabled':True},{'name':'mirror','width':1920,'height':1080,'mirrorOf':0}]
+        self.assertEqual(compat.missing_outputs(monitors,{},42,{}),[])
+
+    def test_explicit_output_or_hidden_panel_configuration_is_respected(self):
+        monitors=[{'name':'HDMI-A-1','width':1920,'height':1080}]
+        for config in ({'output':'eDP-1'},{'start_hidden':True},{'mode':'invisible'},{'mode':'hide'}):
+            self.assertEqual(compat.missing_outputs(monitors,{},42,config),[])
