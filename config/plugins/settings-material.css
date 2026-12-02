@@ -29,6 +29,13 @@
 .g8d-settings .setting-row { background: transparent; border: none; padding: 16px 20px; border-radius: 0; }
 .g8d-settings .settings-group > .setting-row:not(:last-child) { border-bottom: 1px solid alpha(@md_outline, 0.28); }
 .g8d-settings .monitor-card { padding: 18px; }
+.g8d-settings .monitor-map { background: @md_container; border: 1px solid @md_outline; border-radius: 20px; }
+.g8d-settings .monitor-map.monitor-tile {
+    background: @md_container_high; color: @md_on_surface; border: 1px solid @md_outline;
+    border-radius: 12px; font-weight: 500;
+}
+.g8d-settings .monitor-map.monitor-tile.selected { background: @md_primary_container; border-color: @md_primary; }
+.g8d-settings .monitor-map.monitor-tile.overlap { border-color: @md_error; color: @md_error; }
 .g8d-settings .shortcut-list > .setting-row { background: @md_container; border-radius: 20px; padding: 18px; }
 .g8d-settings button {
     background-image: none; background-color: @md_container_high; color: @md_on_surface;

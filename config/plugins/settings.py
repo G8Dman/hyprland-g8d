@@ -19,6 +19,9 @@ import ui_themes
 import file_associations
 import wifi
 import shortcuts_ui
+from monitor_layout import MonitorLayout, overlaps
+from projection import (acquire_display_lock, desktop_outputs, logical_size, mirror_source,
+                        monitor_rule, outputs, reload_layout, require_session, wait_for_output, with_rules)
 
 GLib.set_prgname('g8d-settings')
 GLib.set_application_name('Настройки g8d')
@@ -113,11 +116,12 @@ class Settings(Gtk.Application):
         self.window = None
         self.pool = ThreadPoolExecutor(max_workers=3, thread_name_prefix='g8d-settings')
         self.screen_snapshot = None
+        self.screen_lock = None
         self.screen_timer = 0
         self.screen_dialog = None
         self.updating = False
         self.pages = {}
-        self.monitor_controls = []
+        self.monitor_controls = {}
         self.volume_timer = 0
         self.connect('activate', self.activate)
         self.connect('shutdown', self.shutdown)
@@ -708,17 +712,58 @@ class Settings(Gtk.Application):
 
     def build_display(self):
         page = self.pages['display']
+        self.display_preview = column(10)
+        page.pack_start(self.display_preview, False, False, 0)
+        actions = Gtk.Box(spacing=10, halign=Gtk.Align.END)
+        actions.pack_start(button('Обновить', self.refresh_display), False, False, 0)
+        self.display_apply = button('Применить', self.apply_display)
+        self.display_apply.get_style_context().add_class('suggested-action')
+        self.display_apply.set_sensitive(False)
+        actions.pack_start(self.display_apply, False, False, 0)
+        page.pack_start(actions, False, False, 0)
         self.display_content = column(14)
         page.pack_start(self.display_content, False, False, 0)
-        row(page, 'Изменить конфигурацию', 'Если изображение пропадёт, прежние настройки вернутся через 15 секунд.',
-            button('Применить', self.apply_display))
-        row(page, 'Обновить экраны', 'Обнаружить подключённые мониторы заново', button('Обновить', self.refresh_display))
+
+    @staticmethod
+    def display_mode(combo, scale):
+        resolution, frequency = combo.get_active_id().removesuffix('Hz').split('@')
+        width, height = map(int, resolution.split('x'))
+        return width, height, float(frequency), float(scale.get_active_id())
+
+    def display_rectangles(self):
+        return {name: (x.get_value_as_int(), y.get_value_as_int(),
+                       *logical_size(monitor, self.display_mode(combo, scale)))
+                for name, (monitor, combo, scale, x, y) in self.monitor_controls.items()}
+
+    def move_display(self, name, x, y):
+        _, _, _, horizontal, vertical = self.monitor_controls[name]
+        horizontal.set_value(x)
+        vertical.set_value(y)
 
     def refresh_display(self):
-        def done(monitors):
-            for child in self.display_content.get_children(): child.destroy()
-            self.monitor_controls = []
-            for monitor in sorted(monitors, key=lambda m:m['x']):
+        def done(connected):
+            if self.screen_snapshot is not None:
+                return
+            for box in (self.display_preview, self.display_content):
+                for child in box.get_children():
+                    child.destroy()
+            self.monitor_controls = {}
+            monitors = desktop_outputs(connected)
+            self.display_apply.set_sensitive(bool(monitors))
+            diagram = None
+            if len(monitors) > 1:
+                self.display_preview.pack_start(text('Перетащи экраны. Края притягиваются друг к другу.', 'muted', True),
+                                                False, False, 0)
+                diagram = MonitorLayout(self.display_rectangles, self.move_display,
+                                        lambda error: self.message(error, True))
+                self.display_preview.pack_start(diagram, False, False, 0)
+            names_by_id = {str(monitor['id']): monitor['name'] for monitor in connected}
+            for monitor in connected:
+                source = mirror_source(monitor)
+                if source != 'none':
+                    label = text(f"{monitor['name']} повторяет {names_by_id.get(source, source)}", 'muted', True)
+                    self.display_preview.pack_start(label, False, False, 0)
+            for monitor in sorted(monitors, key=lambda m: (m['x'], m['y'])):
                 card = column(10)
                 card.get_style_context().add_class('settings-group')
                 card.get_style_context().add_class('monitor-card')
@@ -727,10 +772,11 @@ class Settings(Gtk.Application):
                 combo = Gtk.ComboBoxText()
                 modes = list(dict.fromkeys(monitor.get('availableModes', [])))
                 current = f"{monitor['width']}x{monitor['height']}@{monitor['refreshRate']:.2f}Hz"
-                active = next((mode for mode in modes if mode.startswith(f"{monitor['width']}x{monitor['height']}@") and abs(float(mode.split('@')[1].removesuffix('Hz'))-monitor['refreshRate']) < .1), None)
-                if not active: modes.insert(0,current); active=current
-                for mode in modes: combo.append(mode,mode)
-                combo.set_active_id(active)
+                if current not in modes:
+                    modes.insert(0, current)
+                for mode in modes:
+                    combo.append(mode, mode)
+                combo.set_active_id(current)
                 row(card, 'Разрешение и частота', widget=combo)
                 scale = Gtk.ComboBoxText()
                 for value in sorted(set([1.,1.25,1.5,1.75,2.,float(monitor['scale'])])):
@@ -745,49 +791,67 @@ class Settings(Gtk.Application):
                     spin.get_accessible().set_name('Положение ' + axis.upper())
                     spin.set_value(monitor[axis]); spin.set_width_chars(5)
                     positions.pack_start(spin,False,False,0);coords.append(spin)
-                row(card,'Расположение', 'Координаты верхнего левого угла',positions)
+                row(card, 'Точное положение', widget=positions)
                 self.display_content.pack_start(card,False,False,0)
-                self.monitor_controls.append((monitor,combo,scale,*coords))
+                self.monitor_controls[monitor['name']] = (monitor, combo, scale, *coords)
+                if diagram is not None:
+                    combo.connect('changed', lambda *_: diagram.queue_draw())
+                    scale.connect('changed', lambda *_: diagram.queue_draw())
+                    for spin in coords:
+                        spin.connect('value-changed', lambda *_: diagram.queue_draw())
+            self.display_preview.show_all()
             self.display_content.show_all()
-        self.work(lambda:json.loads(run(['hyprctl','-j','monitors'])), done)
+        self.work(outputs, done)
 
     def apply_display(self):
         if not self.monitor_controls or self.screen_snapshot is not None: return
+        rectangles = self.display_rectangles()
+        rules = {}
+        for name, (monitor, combo, scale, _, _) in self.monitor_controls.items():
+            width, height, refresh, factor = self.display_mode(combo, scale)
+            if any(abs(size / factor - round(size / factor)) > .01 for size in (width, height)):
+                self.message('Выбери масштаб, при котором размер экрана делится без остатка.', True)
+                return
+            x, y, _, _ = rectangles[name]
+            rules[name] = monitor_rule(monitor, x, y, (width, height, refresh, factor))
+        bounds = list(rectangles.values())
+        if any(overlaps(first, second) for index, first in enumerate(bounds) for second in bounds[index + 1:]):
+            self.message('Экраны перекрываются. Размести их рядом с учётом масштаба.', True)
+            return
         try:
-            instances=json.loads(run(['hyprctl','-j','instances']))
-            instance=next((i for i in instances if i['instance']==SIGNATURE), None)
-            command=Path(f"/proc/{instance['pid']}/cmdline").read_bytes() if instance else b''
-            if str(ROOT/'hyprland.lua').encode() not in command:
-                raise RuntimeError('Настройки экранов доступны в сессии hyprland-g8d.')
+            require_session(ROOT, SIGNATURE)
+            self.screen_lock = acquire_display_lock(ROOT)
+            current = {monitor['name']: monitor for monitor in desktop_outputs(outputs())}
+            fields = ('x', 'y', 'width', 'height', 'refreshRate', 'scale', 'transform')
+            if current.keys() != rules.keys() or any(
+                    current[name].get(field) != control[0].get(field)
+                    for name, control in self.monitor_controls.items() for field in fields):
+                self.release_screen_lock()
+                self.refresh_display()
+                self.message('Параметры экранов изменились. Схема обновляется.', True)
+                return
+            exists = MONITORS.exists()
+            previous = MONITORS.read_text() if exists else ''
+            self.screen_snapshot = (exists, previous)
+            if exists:
+                atomic(MONITORS.with_suffix('.lua.bak'), previous)
+            candidate = previous
+            for name, rule in rules.items():
+                candidate = with_rules(candidate, name, (rule,), section='Display')
+            atomic(MONITORS, candidate)
+            reload_layout()
+            for name, rectangle in rectangles.items():
+                wait_for_output(name, lambda output: output and not output.get('disabled')
+                                and (output['x'], output['y']) == rectangle[:2],
+                                f'Hyprland не применил расположение экрана {name}.')
         except Exception as exc:
-            self.message(str(exc),True);return
-        lines=['-- Managed by Settings g8d. Previous configuration is backed up before changes.']
-        rectangles=[]
-        for monitor,combo,scale,x,y in self.monitor_controls:
-            mode=combo.get_active_id().removesuffix('Hz')
-            factor=float(scale.get_active_id())
-            width,height=map(int,mode.split('@')[0].split('x'))
-            if monitor.get('transform',0)%2: width,height=height,width
-            if abs(width/factor-round(width/factor))>.01 or abs(height/factor-round(height/factor))>.01:
-                self.message('Выбери масштаб, при котором размер экрана делится без остатка.',True);return
-            px,py=int(x.get_value()),int(y.get_value())
-            rectangles.append((px,py,round(width/factor),round(height/factor)))
-            fields={'output':monitor['name'],'mode':mode,'position':f'{px}x{py}','scale':factor,'transform':monitor.get('transform',0)}
-            lines.append('hl.monitor({'+', '.join(k+' = '+json.dumps(v) for k,v in fields.items())+'})')
-        for i,(x,y,w,h) in enumerate(rectangles):
-            for xx,yy,ww,hh in rectangles[i+1:]:
-                if max(x,xx)<min(x+w,xx+ww) and max(y,yy)<min(y+h,yy+hh):
-                    self.message('Экраны перекрываются. Размести их рядом с учётом масштаба.',True);return
-        try:
-            self.screen_snapshot = MONITORS.read_text() if MONITORS.exists() else ''
-            if self.screen_snapshot: atomic(MONITORS.with_suffix('.lua.bak'),self.screen_snapshot)
-            atomic(MONITORS,'\n'.join(lines)+'\n')
-            run(['hyprctl','reload'])
-            errors=run(['hyprctl','configerrors'])
-            if errors: raise RuntimeError(errors)
-        except Exception as exc:
-            self.rollback_display()
-            self.message(str(exc),True);return
+            try:
+                self.rollback_display()
+            except Exception as rollback_error:
+                self.message(f'{exc}\n{rollback_error}', True)
+            else:
+                self.message(str(exc), True)
+            return
         self.countdown=15
         dialog=Gtk.MessageDialog(transient_for=self.window,modal=True,message_type=Gtk.MessageType.QUESTION,
                                  text='Сохранить настройки экранов?')
@@ -811,18 +875,27 @@ class Settings(Gtk.Application):
         return True
 
     def rollback_display(self):
-        if self.screen_snapshot is None: return
         try:
-            if self.screen_snapshot: atomic(MONITORS,self.screen_snapshot)
+            if self.screen_snapshot is None: return
+            exists, content = self.screen_snapshot
+            if exists: atomic(MONITORS, content)
             else: MONITORS.unlink(missing_ok=True)
-            run(['hyprctl','reload'])
-        finally: self.screen_snapshot=None
+            reload_layout()
+        finally:
+            self.screen_snapshot=None
+            self.release_screen_lock()
+
+    def release_screen_lock(self):
+        if self.screen_lock is not None:
+            self.screen_lock.close()
+            self.screen_lock = None
 
     def confirm_display(self, dialog, response):
         if self.screen_timer: GLib.source_remove(self.screen_timer);self.screen_timer=0
         dialog.destroy();self.screen_dialog=None
         if response==Gtk.ResponseType.OK:
             self.screen_snapshot=None
+            self.release_screen_lock()
             self.message('Настройки экранов сохранены')
         else:
             try: self.rollback_display();self.message('Прежние настройки экранов восстановлены')

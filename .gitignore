@@ -12,3 +12,7 @@ config/cursor-effects.json
 config/branding.json
 config/shortcuts.json
 config/shortcuts.lua
+
+config/power-profile.json
+config/shortcut-recovery-report.json
+config/*.invalid.json

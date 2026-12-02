@@ -6,12 +6,14 @@ case "${1:-help}" in
     settings) exec python3 "$root/plugins/settings.py" ;;
     updates) exec python3 "$root/plugins/settings.py" --about ;;
     volume) exec python3 "$root/plugins/panels.py" sound ;;
+    projection) exec python3 "$root/plugins/projection.py" ;;
+    workspace-list) exec python3 "$root/plugins/workspace_list.py" ;;
     files) exec xdg-open "$HOME" ;;
     browser) exec xdg-open https://www.startpage.com ;;
     terminal) exec kitty --config "$root/kitty.conf" ;;
     appearance) exec python3 "$root/plugins/appearance.py" picker ;;
     launcher) exec rofi -no-config -theme "$root/rofi.rasi" -show drun -show-icons -drun-display-format '{name}' ;;
-    lock) pgrep -u "$UID" -x hyprlock >/dev/null || exec hyprlock -c "$root/hyprlock.conf" ;;
+    lock) exec python3 "$root/plugins/session_power.py" lock ;;
     screenshot) exec python3 "$root/plugins/screenshot.py" ;;
     help) exec kitty --config "$root/kitty.conf" less -R "$root/KEYS.txt" ;;
     power)

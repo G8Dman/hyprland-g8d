@@ -65,6 +65,49 @@ class InstallUpgrade(unittest.TestCase):
             self.assertEqual(len(list((home/'.local/share/fonts/g8d-nothing').glob('*.ttf'))),3)
             self.assertTrue(list((home/'.local/state/hyprland-g8d/install-backups').glob('*/config/appearance.json')))
 
+    def test_upgrade_recovers_corrupt_preferences_and_keeps_originals(self):
+        for appearance in (b'', b'[]', b'\xff'):
+            with self.subTest(appearance=appearance), tempfile.TemporaryDirectory() as directory:
+                home = Path(directory)
+                config, saved, ordinary = self.fixture(home)
+                damaged = {'appearance.json': appearance, 'shortcuts.json': b'{"truncated":',
+                           'shortcuts.lua': b'error("stale shortcuts")\n'}
+                for name, content in damaged.items():
+                    (config / name).write_bytes(content)
+                with patch.object(installer, 'execute', side_effect=self.execute):
+                    backup = installer.install(home, config, home / '.local/share/hyprland-g8d/venv',
+                                               register_session=False)
+                for name, content in damaged.items():
+                    self.assertFalse((config / name).exists(), name)
+                    self.assertEqual((backup / 'config' / name).read_bytes(), content)
+                self.assertEqual((config / 'branding.json').read_text(), saved['branding.json'])
+                self.assertEqual((config / 'calendar.json').read_text(), saved['calendar.json'])
+                self.assertIn('My desktop / graphite', (config / 'hyprlock.conf').read_text())
+                self.assertEqual(ordinary.read_text(), 'keep ordinary session')
+
+    def test_custom_and_standard_actions_survive_bad_neighbor_without_renaming_live_directory(self):
+        import hashlib
+        with tempfile.TemporaryDirectory() as directory:
+            home=Path(directory);config,saved,_=self.fixture(home)
+            before_inode=config.stat().st_ino
+            items=[{'id':'b'*32,'name':'My command','combo':'ALT + SHIFT','kind':'command','command':'echo keep','terminal':False},
+                   {'id':hashlib.md5(b'g8d-standard:files').hexdigest(),'builtin':'files','name':'Thunar','combo':'SUPER + E','kind':'app','desktop_id':'thunar.desktop'},
+                   {'id':'broken','name':'Bad neighbor'}]
+            raw=json.dumps(items,ensure_ascii=False)
+            (config/'shortcuts.json').write_text(raw)
+            (config/'power-profile.json').write_text('{"profile":"power-saver"}')
+            (config/'user.lua').write_text('-- keep custom rules')
+            with patch.object(installer,'execute',side_effect=self.execute):
+                backup=installer.install(home,config,home/'.local/share/hyprland-g8d/venv',False)
+            self.assertEqual(config.stat().st_ino,before_inode)
+            self.assertEqual((config/'shortcuts.json').read_text(),raw)
+            self.assertEqual((backup/'config/shortcuts.json').read_text(),raw)
+            self.assertEqual((config/'power-profile.json').read_text(),'{"profile":"power-saver"}')
+            self.assertEqual((config/'user.lua').read_text(),'-- keep custom rules')
+            self.assertIn('ALT + SHIFT',(config/'shortcuts.lua').read_text())
+            self.assertIn('files',(config/'shortcuts.lua').read_text())
+            self.assertEqual(len(json.loads((config/'shortcut-recovery-report.json').read_text())),1)
+
     def test_render_failure_restores_previous_config(self):
         with tempfile.TemporaryDirectory() as directory:
             home=Path(directory);config,saved,ordinary=self.fixture(home)

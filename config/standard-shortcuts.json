@@ -7,6 +7,13 @@
     "kind": "standard"
   },
   {
+    "id": "3b078a7d52ec4ce987e60ae0e3fbb9db",
+    "builtin": "projection",
+    "name": "Режим HDMI",
+    "combo": "SUPER + P",
+    "kind": "standard"
+  },
+  {
     "id": "eb431aa5ea3b91b4969f013ccd3fa140",
     "builtin": "terminal",
     "name": "Терминал",
@@ -147,6 +154,20 @@
     "kind": "standard"
   },
   {
+    "id": "e92d2a80a93e4d34b001ab68de47cae7",
+    "builtin": "workspace-left",
+    "name": "Предыдущий рабочий стол",
+    "combo": "SUPER + left",
+    "kind": "standard"
+  },
+  {
+    "id": "f29f860f96f54e77b95ad78c4dc066c8",
+    "builtin": "workspace-right",
+    "name": "Следующий рабочий стол",
+    "combo": "SUPER + right",
+    "kind": "standard"
+  },
+  {
     "id": "2a15788c3b2fbe0c6fcfaef8f3129525",
     "builtin": "workspace-next",
     "name": "Следующий рабочий стол",
@@ -241,7 +262,7 @@
     "id": "48ff1f9fa51646b68d077c61f8bbb0cb",
     "builtin": "focus-left",
     "name": "Фокус окна · left",
-    "combo": "SUPER + left",
+    "combo": "SUPER + CTRL + left",
     "kind": "standard"
   },
   {
@@ -255,7 +276,7 @@
     "id": "844ab3c87c0e5964c6f9eb071afad343",
     "builtin": "focus-right",
     "name": "Фокус окна · right",
-    "combo": "SUPER + right",
+    "combo": "SUPER + CTRL + right",
     "kind": "standard"
   },
   {

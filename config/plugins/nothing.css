@@ -129,6 +129,10 @@ window.g8d-popup, window.g8d-popup.material-dashboard, window.g8d-popup.quick-pr
 .g8d-settings .row-title { font-size: 14px; font-weight: 400; }
 .g8d-settings .section-heading { padding-top: 24px; }
 .g8d-settings .settings-group { background: transparent; border: 1px solid @nd_border; border-radius: 12px; }
+.g8d-settings .monitor-map { background: @nd_surface; border-color: @nd_border; border-radius: 12px; }
+.g8d-settings .monitor-map.monitor-tile { background: @nd_control; color: @nd_text; border-color: @nd_border; border-radius: 6px; }
+.g8d-settings .monitor-map.monitor-tile.selected { background: @nd_selection; border-color: @nd_text; }
+.g8d-settings .monitor-map.monitor-tile.overlap { border-color: @nd_signal; color: @nd_signal; }
 .g8d-settings .setting-row { padding: 16px 20px; }
 .g8d-settings .settings-group > .setting-row:not(:last-child) { border-color: @nd_border; }
 .g8d-settings .sidebar list row { background: transparent; color: @nd_muted; border-radius: 6px; border: 1px solid transparent; }

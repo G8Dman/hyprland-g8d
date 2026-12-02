@@ -22,7 +22,11 @@ def ensure_fonts(root, target_home=None):
             target.mkdir(parents=True, exist_ok=True)
             shutil.copy2(font, destination)
             changed = True
-    if changed: subprocess.run(['fc-cache', '-f', str(target)], check=True, timeout=15)
+    if changed:
+        try:subprocess.run(['fc-cache', '-f', str(target)], check=True, timeout=15)
+        except (OSError,subprocess.SubprocessError) as exc:
+            import sys
+            print('g8d: font files installed; cache refresh deferred: '+str(exc),file=sys.stderr)
 
 
 def tokens(palette, mode):

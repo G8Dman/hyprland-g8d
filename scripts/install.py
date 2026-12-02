@@ -57,19 +57,109 @@ def preserve_path(path, temporary, rollback):
     return previous
 
 
+def read_staged_preferences(path, expected_type, *, generated=None):
+    try:
+        data = json.loads(path.read_text(encoding='utf-8'))
+        if isinstance(data, expected_type):
+            return data
+    except FileNotFoundError:
+        return None
+    except ValueError:
+        pass
+    # Leave the installed files intact so a successful update backs them up.
+    path.unlink()
+    if generated is not None:
+        generated.unlink(missing_ok=True)
+    print(f'Ignoring damaged {path.name}. The original will be kept in the installation backup.',
+          file=sys.stderr)
+    return None
+
+
+def publish_tree(source, destination):
+    """Replace individual files atomically, retaining the watched config directory."""
+    destination.mkdir(parents=True,exist_ok=True)
+    for name in ('appearance.json','shortcuts.json','shortcuts.lua'):
+        if not (source/name).exists() and (destination/name).exists():
+            (destination/name).unlink()
+    paths=sorted(source.rglob('*'),key=lambda p:({'hyprland.lua':1,'VERSION':2}.get(p.name,0),len(p.parts),str(p)))
+    for path in paths:
+        target=destination/path.relative_to(source)
+        if path.is_dir() and not path.is_symlink():
+            if target.is_symlink() or (target.exists() and not target.is_dir()):remove_path(target)
+            target.mkdir(parents=True,exist_ok=True)
+            continue
+        if target.is_file() and not target.is_symlink() and not path.is_symlink() and target.read_bytes()==path.read_bytes():continue
+        target.parent.mkdir(parents=True,exist_ok=True)
+        if target.is_dir() and not target.is_symlink():remove_path(target)
+        fd,name=tempfile.mkstemp(prefix='.g8d-file-',dir=target.parent)
+        os.close(fd)
+        prepared=Path(name)
+        try:
+            prepared.unlink()
+            shutil.copy2(path,prepared,follow_symlinks=False)
+            prepared.replace(target)
+        finally:prepared.unlink(missing_ok=True)
+
+
+def restore_tree(destination, previous):
+    for path in sorted(destination.rglob('*'),key=lambda p:len(p.parts),reverse=True):
+        if not (previous/path.relative_to(destination)).exists():remove_path(path)
+    publish_tree(previous,destination)
+
+
+def freeze_live_reload(config, temporary):
+    if config!=Path.home()/'.config/hyprland-g8d' or not os.environ.get('HYPRLAND_INSTANCE_SIGNATURE'):return
+    try:
+        result=subprocess.run(['hyprctl','-j','getoption','misc:disable_autoreload'],check=True,capture_output=True,text=True,timeout=4)
+        prior=bool(json.loads(result.stdout).get('int',0))
+        def set_value(value):
+            subprocess.run(['hyprctl','eval','hl.config({misc={disable_autoreload='+str(value).lower()+'}})'],check=True,capture_output=True,text=True,timeout=4)
+        set_value(True)
+        temporary.callback(set_value,prior)
+    except (OSError,ValueError,subprocess.SubprocessError) as exc:
+        raise RuntimeError('Cannot safely pause live config reload; installation was not changed: '+str(exc)) from exc
+
+
+def preserve_bar_extensions(config, stage):
+    try:
+        previous=json.loads((config/'waybar.json').read_text())
+        current=json.loads((stage/'waybar.json').read_text())
+        if not isinstance(previous,dict):return
+    except (OSError,ValueError):return
+    removed={'custom/workspace-list','hyprland/workspaces'}
+    extra={name:value for name,value in previous.items() if isinstance(value,dict) and name not in current and name not in removed}
+    current.update(extra)
+    for section in ('modules-left','modules-center','modules-right'):
+        for name in previous.get(section,[]):
+            if isinstance(name,str) and name in extra and name not in current[section]:current[section].append(name)
+    for option in ('position','height','spacing','output'):
+        if option in previous:current[option]=previous[option]
+    (stage/'waybar.json').write_text(json.dumps(current,ensure_ascii=False,indent=2)+'\n')
+
+
 def assemble_config(stage, config, python):
     shutil.copytree(REPO / 'config', stage, dirs_exist_ok=True, ignore=shutil.ignore_patterns('__pycache__'))
     if config.exists():
         keep_local_files(config, stage)
+        preserve_bar_extensions(config,stage)
     for name in ('actions', 'autostart'):
         (stage / name).chmod(0o755)
-    state = stage / 'appearance.json'
-    accent = json.loads(state.read_text()).get('accent', '#8bbfba') if state.exists() else '#8bbfba'
+    state = read_staged_preferences(stage / 'appearance.json', dict) or {}
+    accent = state.get('accent', '#8bbfba')
     environment = {**os.environ, 'G8D_APPEARANCE_ROOT': str(stage), 'G8D_ACCENT': accent}
-    execute([python, '-c', "import os,sys;sys.path.insert(0,os.environ['G8D_APPEARANCE_ROOT']+'/plugins');import appearance;appearance.apply_accent(os.environ['G8D_ACCENT'],live=False)"], env=environment)
-    if (stage / 'shortcuts.json').exists():
+    render_appearance = [python, '-c', "import os,sys;sys.path.insert(0,os.environ['G8D_APPEARANCE_ROOT']+'/plugins');import appearance;appearance.apply_accent(os.environ['G8D_ACCENT'],live=False)"]
+    try:execute(render_appearance,env=environment)
+    except subprocess.CalledProcessError:
+        # The saved original is still present in the installed tree/backup.
+        damaged=stage/'appearance.json'
+        if not damaged.exists():raise
+        damaged.replace(stage/'appearance.invalid.json')
+        environment['G8D_ACCENT']='#8bbfba'
+        execute(render_appearance,env=environment)
+        print('Recovered incompatible appearance preferences; original retained in appearance.invalid.json.',file=sys.stderr)
+    if read_staged_preferences(stage / 'shortcuts.json', list, generated=stage / 'shortcuts.lua') is not None:
         execute([python, '-c',
-                 "import os,sys;from pathlib import Path;root=Path(os.environ['G8D_APPEARANCE_ROOT']);sys.path.insert(0,str(root/'plugins'));import shortcuts;shortcuts.atomic(root/'shortcuts.lua',shortcuts.render(shortcuts.load(),install_root=Path(sys.argv[1])))",
+                 "import os,sys,json;from pathlib import Path;root=Path(os.environ['G8D_APPEARANCE_ROOT']);sys.path.insert(0,str(root/'plugins'));import shortcuts;raw=json.loads((root/'shortcuts.json').read_text());items,problems=shortcuts.recover_entries(raw);shortcuts.atomic(root/'shortcuts.lua',shortcuts.render(items,install_root=Path(sys.argv[1]),recovery=True));(root/'shortcut-recovery-report.json').write_text(json.dumps(problems,ensure_ascii=False,indent=2)) if problems else None",
                  config], env=environment)
     try:
         execute(['Hyprland', '--verify-config', '--config', stage / 'hyprland.lua'],
@@ -99,11 +189,22 @@ def install(target, config, venv, register_session):
     with ExitStack() as temporary, ExitStack() as rollback:
         # Keep relative links valid and publish with a same-filesystem rename.
         stage = Path(temporary.enter_context(tempfile.TemporaryDirectory(prefix='.g8d-stage-', dir=config.parent)))
-        if not (venv.exists() or venv.is_symlink()):
-            rollback.callback(remove_path, venv)
-        execute([sys.executable, '-m', 'venv', '--system-site-packages', venv])
-        execute([python, '-m', 'pip', 'install', '--disable-pip-version-check', '-r', REPO / 'requirements.txt'])
-        execute([python, '-c', "import gi,cairo,psutil,PIL,icalendar,recurring_ical_events; gi.require_version('Gtk','3.0'); gi.require_version('GtkLayerShell','0.1'); from gi.repository import Gtk,GtkLayerShell"])
+        imports = "import gi,cairo,psutil,PIL,icalendar,recurring_ical_events; gi.require_version('Gtk','3.0'); gi.require_version('GtkLayerShell','0.1'); from gi.repository import Gtk,GtkLayerShell"
+        reusable=False
+        if python.is_file():
+            try:
+                execute([python,'-c',imports]);reusable=True
+            except (OSError,subprocess.CalledProcessError):pass
+        new_environment=None
+        if not reusable:
+            environments=venv.parent/'environments'
+            environments.mkdir(parents=True,exist_ok=True)
+            new_environment=Path(tempfile.mkdtemp(prefix='g8d-',dir=environments))
+            rollback.callback(remove_path,new_environment)
+            python=new_environment/'bin/python'
+            execute([sys.executable, '-m', 'venv', '--system-site-packages', new_environment])
+            execute([python, '-m', 'pip', 'install', '--disable-pip-version-check', '-r', REPO / 'requirements.txt'])
+            execute([python, '-c',imports])
         environment = assemble_config(stage, config, python)
 
         if config.exists():
@@ -122,6 +223,9 @@ def install(target, config, venv, register_session):
                  "import os,sys;root=os.environ['G8D_APPEARANCE_ROOT'];sys.path.insert(0,root+'/plugins');import ui_themes;ui_themes.ensure_fonts(root,sys.argv[1])",
                  target], env=environment)
 
+        if new_environment is not None:
+            preserve_path(venv,temporary,rollback)
+            venv.symlink_to(new_environment,target_is_directory=True)
         launchers.mkdir(parents=True, exist_ok=True)
         for name in LAUNCHERS:
             destination = launchers / name
@@ -136,8 +240,13 @@ def install(target, config, venv, register_session):
         preserve_path(desktop, temporary, rollback)
         prepared.replace(desktop)
 
-        preserve_path(config, temporary, rollback)
-        stage.replace(config)
+        freeze_live_reload(config,temporary)
+        if config.exists():
+            rollback.callback(restore_tree,config,backup/'config')
+            publish_tree(stage,config)
+        else:
+            preserve_path(config,temporary,rollback)
+            stage.replace(config)
         if register_session:
             execute(['sudo', 'bash', REPO / 'scripts/install-session.sh'])
         rollback.pop_all()

@@ -559,7 +559,7 @@ def change_locked(path=None, accent=None, output=None, theme=None, live=True, co
         raise
 
 
-def menu(entries, prompt, indices=False, grid=True):
+def menu(entries, prompt, indices=False, grid=True, *, timeout=None):
     command = ['rofi', '-no-config', '-theme', str(ROOT / 'rofi.rasi'), '-dmenu', '-i',
                '-show-icons', '-p', prompt, '-format', 'i' if indices else 's']
     theme = 'entry { placeholder: "Поиск…"; } '
@@ -569,7 +569,7 @@ def menu(entries, prompt, indices=False, grid=True):
                     'element-text { horizontal-align: 0.5; }')
     command += ['-theme-str', theme]
     process = subprocess.run(command,
-                             input='\n'.join(entries) + '\n', text=True, capture_output=True)
+                             input='\n'.join(entries) + '\n', text=True, capture_output=True, timeout=timeout)
     if process.returncode != 0: return None
     return process.stdout.strip()
 
