@@ -88,6 +88,7 @@ def main():
         env={**os.environ,'HYPRLAND_INSTANCE_SIGNATURE':proxy.name,'G8D_REAL_HYPRLAND_INSTANCE_SIGNATURE':real_signature,'G8D_WAYBAR_CONFIG':str(args.config.resolve())}
         child=subprocess.Popen(['waybar','-c',str(config),'-s',str(args.style)],env=env)
         def finish(*_):
+            stop.set()
             if child.poll() is None:child.terminate()
         def reload_bar(*_):
             try:prepare()
@@ -96,7 +97,16 @@ def main():
             if child.poll() is None:child.send_signal(signal.SIGUSR2)
         signal.signal(signal.SIGTERM,finish);signal.signal(signal.SIGINT,finish);signal.signal(signal.SIGUSR2,reload_bar)
         signal.signal(signal.SIGUSR1,lambda *_:child.send_signal(signal.SIGUSR1) if child.poll() is None else None)
-        try:return child.wait()
+        try:
+            while True:
+                code=child.wait()
+                if stop.is_set():return 0
+                if code==0 or not (real/'.socket.sock').exists():return code
+                print('g8d: Waybar exited with '+str(code)+'; restarting panel only.',flush=True)
+                if stop.wait(1):return code
+                try:prepare()
+                except (OSError,ValueError):pass
+                child=subprocess.Popen(['waybar','-c',str(config),'-s',str(args.style)],env=env)
         finally:
             stop.set();server.close();thread.join(timeout=1);pool.shutdown(wait=True)
 

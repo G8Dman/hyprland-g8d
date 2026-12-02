@@ -1,4 +1,8 @@
 import json
+import os
+import subprocess
+import tempfile
+import time
 from pathlib import Path
 import sys
 import unittest
@@ -28,3 +32,25 @@ class WaybarCompatibility(unittest.TestCase):
         process=Mock();process.environ.return_value={'G8D_WAYBAR_CONFIG':'/config/waybar.json'}
         parent=process.parent.return_value;parent.cmdline.return_value=['python3','/config/plugins/waybar_compat.py']
         compat.reload_process(process);parent.send_signal.assert_called_once();process.send_signal.assert_not_called()
+
+    def test_panel_restarts_after_failure_and_stops_with_wrapper(self):
+        with tempfile.TemporaryDirectory() as directory:
+            root=Path(directory);runtime=root/'runtime';session=runtime/'hypr/real';session.mkdir(parents=True)
+            (session/'.socket.sock').touch();(session/'.socket2.sock').touch()
+            config=root/'config.json';config.write_text('{}');style=root/'style.css';style.touch()
+            commands=root/'bin';commands.mkdir();marker=root/'starts'
+            fake=commands/'waybar'
+            fake.write_text('#!/bin/sh\necho start >> "$TEST_STARTS"\nif [ ! -f "$TEST_STARTS.once" ]; then touch "$TEST_STARTS.once"; exit 7; fi\nexec sleep 30\n');fake.chmod(0o755)
+            env={**os.environ,'PATH':str(commands)+':'+os.environ['PATH'],'XDG_RUNTIME_DIR':str(runtime),'HYPRLAND_INSTANCE_SIGNATURE':'real','TEST_STARTS':str(marker)}
+            child=subprocess.Popen([sys.executable,str(Path(compat.__file__)),'-c',str(config),'-s',str(style)],env=env,stdout=subprocess.PIPE,stderr=subprocess.PIPE,text=True)
+            try:
+                deadline=time.monotonic()+8
+                while time.monotonic()<deadline:
+                    if marker.exists() and len(marker.read_text().splitlines())==2:break
+                    if child.poll() is not None:self.fail(child.communicate())
+                    time.sleep(.05)
+                self.assertEqual(len(marker.read_text().splitlines()),2)
+                child.terminate();out,err=child.communicate(timeout=5)
+                self.assertIn('restarting panel only',out);self.assertEqual(child.returncode,0)
+            finally:
+                if child.poll() is None:child.kill();child.communicate()

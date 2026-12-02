@@ -78,8 +78,33 @@ class DesktopRegressions(unittest.TestCase):
             session_power.main('suspend');checkpoint.assert_called_once();run.assert_called_once_with(['systemctl','suspend'],check=True)
 
     def test_resume_restores_profile_and_wakes_displays(self):
-        with patch.object(power_profiles,'restore') as restore,patch.object(session_power.subprocess,'run') as run:
+        with patch.object(session_power,'wait_for_outputs',return_value=True),patch.object(power_profiles,'restore') as restore,patch.object(session_power.subprocess,'run') as run:
             session_power.main('resume');restore.assert_called_once()
             self.assertIn('enable',run.call_args.args[0][-1])
+
+    def test_resume_waits_for_two_valid_matching_monitor_states(self):
+        ready=(('eDP-1',1920,1080,1),('HDMI-A-1',2560,1440,1))
+        with patch.object(session_power.time,'sleep'),patch.object(session_power,'output_state',side_effect=[None,ready,ready]) as state:
+            self.assertTrue(session_power.wait_for_outputs());self.assertEqual(state.call_count,3)
+
+    def test_zero_sized_monitor_is_not_ready(self):
+        data=[{'name':'eDP-1','width':1920,'height':1080},{'name':'HDMI-A-1','width':0,'height':0}]
+        with patch.object(session_power.subprocess,'run') as run:
+            run.return_value.stdout=json.dumps(data)
+            self.assertIsNone(session_power.output_state())
+
+    def test_resume_never_reloads_or_wakes_unready_outputs_but_restores_profile(self):
+        with patch.object(session_power,'wait_for_outputs',return_value=False),patch.object(session_power,'trace'),patch.object(power_profiles,'restore') as restore,patch.object(session_power.subprocess,'run') as run:
+            session_power.main('resume');run.assert_not_called();restore.assert_called_once()
+        self.assertNotIn("['hyprctl','reload']",(ROOT/'config/plugins/session_power.py').read_text())
+
+    def test_read_failures_are_bounded_and_do_not_wake_outputs(self):
+        with patch.object(session_power.time,'sleep'),patch.object(session_power,'output_state',side_effect=subprocess.TimeoutExpired('hyprctl',3)) as state:
+            self.assertFalse(session_power.wait_for_outputs(attempts=3));self.assertEqual(state.call_count,3)
+
+    def test_idle_wake_uses_the_same_safe_hook(self):
+        text=(ROOT/'config/hypridle.conf').read_text()
+        self.assertIn('session_power.py wake',text)
+        self.assertNotIn('on-resume = hyprctl',text)
 
 if __name__=='__main__':unittest.main()
