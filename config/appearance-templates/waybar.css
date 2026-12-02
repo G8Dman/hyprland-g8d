@@ -15,3 +15,11 @@ tooltip { background: #161b20; border: 1px solid #303b43; border-radius: 6px; }
 #custom-workspace1.active, #custom-workspace2.active, #custom-workspace3.active, #custom-workspace4.active, #custom-workspace5.active, #custom-workspace6.active, #custom-workspace7.active, #custom-workspace8.active, #custom-workspace9.active, #custom-workspace10.active { background: rgba(130, 180, 190, 0.25); }
 #custom-workspace1.empty, #custom-workspace2.empty, #custom-workspace3.empty, #custom-workspace4.empty, #custom-workspace5.empty, #custom-workspace6.empty, #custom-workspace7.empty, #custom-workspace8.empty, #custom-workspace9.empty, #custom-workspace10.empty { opacity: 0.64; }
 #custom-workspace1:hover, #custom-workspace2:hover, #custom-workspace3:hover, #custom-workspace4:hover, #custom-workspace5:hover, #custom-workspace6:hover, #custom-workspace7:hover, #custom-workspace8:hover, #custom-workspace9:hover, #custom-workspace10:hover { background: rgba(130, 180, 190, 0.18); }
+
+
+#workspaces button { background: transparent; color: #c2ccd3; padding: 0 10px; margin: 5px 1px; border-radius: 4px; }
+#workspaces button.active { color: #a5d2cd; background: #263638; }
+#workspaces button.empty { opacity: 0.64; }
+#workspaces button.active label { color: inherit; }
+#workspaces .workspace-label { padding-right: 2px; }
+#workspaces .taskbar-window { padding: 0 2px; }

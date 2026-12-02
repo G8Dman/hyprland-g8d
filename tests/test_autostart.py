@@ -35,6 +35,7 @@ case "$name" in
         exit 1;;
     python3)
         name=${1##*/}
+        [[ "$name" == waybar_compat.py ]] && name=waybar
         if [[ "$name" == appearance.py ]]; then
             if [[ "$G8D_TEST_WALLPAPER" == slow ]]; then
                 printf '%s\n' wallpaper-started >>"$G8D_TEST_EVENTS"

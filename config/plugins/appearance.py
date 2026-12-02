@@ -1,3 +1,4 @@
+import waybar_compat
 #!/usr/bin/env python3
 """Wallpaper picker, muted animated renderer and persistent g8d accent palette."""
 import argparse
@@ -455,10 +456,10 @@ def reload_appearance(lua=None):
     reload_mako = False
     for process in psutil.process_iter(['name', 'cmdline']):
         try:
-            if process.info['name'] == 'mako' and process.environ().get('HYPRLAND_INSTANCE_SIGNATURE') == SIGNATURE:
+            if process.info['name'] == 'mako' and process.environ().get('G8D_REAL_HYPRLAND_INSTANCE_SIGNATURE',process.environ().get('HYPRLAND_INSTANCE_SIGNATURE')) == SIGNATURE:
                 reload_mako = True
-            if process.info['name'] == 'waybar' and str(ROOT / 'waybar.json') in (process.info['cmdline'] or []) and process.environ().get('HYPRLAND_INSTANCE_SIGNATURE') == SIGNATURE:
-                process.send_signal(signal.SIGUSR2)
+            if process.info['name'] == 'waybar' and (str(ROOT / 'waybar.json') in (process.info['cmdline'] or []) or process.environ().get('G8D_WAYBAR_CONFIG')==str(ROOT / 'waybar.json')) and process.environ().get('G8D_REAL_HYPRLAND_INSTANCE_SIGNATURE',process.environ().get('HYPRLAND_INSTANCE_SIGNATURE')) == SIGNATURE:
+                waybar_compat.reload_process(process)
         except (psutil.Error, OSError): pass
     if reload_mako:
         try: subprocess.run(['makoctl', 'reload'], stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL, timeout=3)

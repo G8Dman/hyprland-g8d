@@ -1,3 +1,4 @@
+import waybar_compat
 """Persistent display label, separate from the immutable session/config names."""
 import json
 import os
@@ -39,8 +40,8 @@ def apply(root=ROOT,live=True):
         except OSError:pass
         for process in psutil.process_iter(['name','cmdline']):
             try:
-                if process.info['name']=='waybar' and str(waybar) in (process.info['cmdline'] or []) and process.environ().get('HYPRLAND_INSTANCE_SIGNATURE')==os.environ.get('HYPRLAND_INSTANCE_SIGNATURE'):
-                    process.send_signal(signal.SIGUSR2)
+                if process.info['name']=='waybar' and (str(waybar) in (process.info['cmdline'] or []) or process.environ().get('G8D_WAYBAR_CONFIG')==str(waybar)) and process.environ().get('G8D_REAL_HYPRLAND_INSTANCE_SIGNATURE',process.environ().get('HYPRLAND_INSTANCE_SIGNATURE'))==os.environ.get('HYPRLAND_INSTANCE_SIGNATURE'):
+                    waybar_compat.reload_process(process)
             except psutil.Error:pass
     return label
 

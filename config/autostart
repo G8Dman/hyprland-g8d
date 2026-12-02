@@ -23,7 +23,7 @@ start_wallpaper() {
         exec env G8D_WALLPAPER=1 G8D_WALLPAPER_OUTPUT= swaybg -c '#161b20'
     fi
 }
-spawn waybar -c "$root/waybar.json" -s "$root/waybar.css"
+spawn python3 "$root/plugins/waybar_compat.py" -c "$root/waybar.json" -s "$root/waybar.css"
 spawn python3 "$root/plugins/panels.py"
 spawn mako -c "$root/mako.conf"
 spawn hypridle -c "$root/hypridle.conf"

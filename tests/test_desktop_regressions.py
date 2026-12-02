@@ -38,11 +38,13 @@ class DesktopRegressions(unittest.TestCase):
                 with self.assertRaises(SystemExit):runpy.run_path(str(ROOT/'config/workspaces.py'),run_name='__main__')
                 self.assertEqual(run.call_args.args[0],['hyprctl','dispatch',f'hl.dsp.focus({{workspace = {number}}})'])
 
-    def test_arrow_removed_from_config_and_fixed_slots_used(self):
+    def test_window_icons_stay_inside_workspace_groups_without_dropdown(self):
         data=json.loads((ROOT/'config/waybar.json').read_text())
-        self.assertNotIn('custom/workspace-list',data)
+        self.assertIn('hyprland/workspaces',data['modules-left'])
+        self.assertNotIn('wlr/taskbar',data['modules-left'])
         self.assertNotIn('custom/workspace-list',data['modules-left'])
-        for i in range(1,11):self.assertIn(f' {i} --click',data[f'custom/workspace{i}']['on-click'])
+        self.assertTrue(data['hyprland/workspaces']['workspace-taskbar']['enable'])
+        self.assertIn('{windows}',data['hyprland/workspaces']['format'])
 
     def test_modifier_only_layout_and_custom_command_render(self):
         self.assertEqual(shortcuts.normalize('shift + alt'),'ALT + SHIFT')

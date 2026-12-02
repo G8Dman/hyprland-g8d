@@ -5,16 +5,7 @@
   "spacing": 4,
   "modules-left": [
     "custom/brand",
-    "custom/workspace1",
-    "custom/workspace2",
-    "custom/workspace3",
-    "custom/workspace4",
-    "custom/workspace5",
-    "custom/workspace6",
-    "custom/workspace7",
-    "custom/workspace8",
-    "custom/workspace9",
-    "custom/workspace10",
+    "hyprland/workspaces",
     "hyprland/window"
   ],
   "modules-center": [
@@ -94,74 +85,24 @@
     "exec": "python3 $HOME/.config/hyprland-g8d/plugins/tray-restore.py",
     "tooltip": false
   },
-  "custom/workspace1": {
-    "exec": "python3 \"${G8D_CONFIG_DIR:-$HOME/.config/hyprland-g8d}/workspaces.py\" 1",
-    "return-type": "json",
-    "hide-empty-text": true,
-    "restart-interval": 2,
-    "on-click": "python3 \"${G8D_CONFIG_DIR:-$HOME/.config/hyprland-g8d}/workspaces.py\" 1 --click"
-  },
-  "custom/workspace2": {
-    "exec": "python3 \"${G8D_CONFIG_DIR:-$HOME/.config/hyprland-g8d}/workspaces.py\" 2",
-    "return-type": "json",
-    "hide-empty-text": true,
-    "restart-interval": 2,
-    "on-click": "python3 \"${G8D_CONFIG_DIR:-$HOME/.config/hyprland-g8d}/workspaces.py\" 2 --click"
-  },
-  "custom/workspace3": {
-    "exec": "python3 \"${G8D_CONFIG_DIR:-$HOME/.config/hyprland-g8d}/workspaces.py\" 3",
-    "return-type": "json",
-    "hide-empty-text": true,
-    "restart-interval": 2,
-    "on-click": "python3 \"${G8D_CONFIG_DIR:-$HOME/.config/hyprland-g8d}/workspaces.py\" 3 --click"
-  },
-  "custom/workspace4": {
-    "exec": "python3 \"${G8D_CONFIG_DIR:-$HOME/.config/hyprland-g8d}/workspaces.py\" 4",
-    "return-type": "json",
-    "hide-empty-text": true,
-    "restart-interval": 2,
-    "on-click": "python3 \"${G8D_CONFIG_DIR:-$HOME/.config/hyprland-g8d}/workspaces.py\" 4 --click"
-  },
-  "custom/workspace5": {
-    "exec": "python3 \"${G8D_CONFIG_DIR:-$HOME/.config/hyprland-g8d}/workspaces.py\" 5",
-    "return-type": "json",
-    "hide-empty-text": true,
-    "restart-interval": 2,
-    "on-click": "python3 \"${G8D_CONFIG_DIR:-$HOME/.config/hyprland-g8d}/workspaces.py\" 5 --click"
-  },
-  "custom/workspace6": {
-    "exec": "python3 \"${G8D_CONFIG_DIR:-$HOME/.config/hyprland-g8d}/workspaces.py\" 6",
-    "return-type": "json",
-    "hide-empty-text": true,
-    "restart-interval": 2,
-    "on-click": "python3 \"${G8D_CONFIG_DIR:-$HOME/.config/hyprland-g8d}/workspaces.py\" 6 --click"
-  },
-  "custom/workspace7": {
-    "exec": "python3 \"${G8D_CONFIG_DIR:-$HOME/.config/hyprland-g8d}/workspaces.py\" 7",
-    "return-type": "json",
-    "hide-empty-text": true,
-    "restart-interval": 2,
-    "on-click": "python3 \"${G8D_CONFIG_DIR:-$HOME/.config/hyprland-g8d}/workspaces.py\" 7 --click"
-  },
-  "custom/workspace8": {
-    "exec": "python3 \"${G8D_CONFIG_DIR:-$HOME/.config/hyprland-g8d}/workspaces.py\" 8",
-    "return-type": "json",
-    "hide-empty-text": true,
-    "restart-interval": 2,
-    "on-click": "python3 \"${G8D_CONFIG_DIR:-$HOME/.config/hyprland-g8d}/workspaces.py\" 8 --click"
-  },
-  "custom/workspace9": {
-    "exec": "python3 \"${G8D_CONFIG_DIR:-$HOME/.config/hyprland-g8d}/workspaces.py\" 9",
-    "return-type": "json",
-    "hide-empty-text": true,
-    "restart-interval": 2,
-    "on-click": "python3 \"${G8D_CONFIG_DIR:-$HOME/.config/hyprland-g8d}/workspaces.py\" 9 --click"
-  },
-  "custom/workspace10": {
-    "exec": "python3 \"${G8D_CONFIG_DIR:-$HOME/.config/hyprland-g8d}/workspaces.py\" 10",
-    "return-type": "json",
-    "hide-empty-text": true,
-    "restart-interval": 2,
-    "on-click": "python3 \"${G8D_CONFIG_DIR:-$HOME/.config/hyprland-g8d}/workspaces.py\" 10 --click"
+  "hyprland/workspaces": {
+    "format": "{name} {windows}",
+    "all-outputs": true,
+    "sort-by": "number",
+    "persistent-workspaces": {
+      "*": [
+        1,
+        2,
+        3,
+        4,
+        5
+      ]
+    },
+    "workspace-taskbar": {
+      "enable": true,
+      "format": "{icon}",
+      "icon-size": 15
+    },
+    "on-click": "activate"
   }
 }
