@@ -27,9 +27,11 @@ def check(cache, now):
             state = {}
         if state.get('hour') != bucket:
             try:
-                release = updater.latest(json.loads(updater.fetch(updater.API, timeout=12)))
+                release = updater.discover(timeout=12, minimum=state.get('tag'))
                 updater.release_assets(release)
-                state['tag'] = release['tag_name']
+                tag = release['tag_name']
+                previous = updater.version(state.get('tag',''))
+                if not previous or updater.version(tag) >= previous:state['tag'] = tag
             except (OSError, RuntimeError, ValueError):
                 pass
             state['hour'] = bucket

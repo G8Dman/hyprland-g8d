@@ -29,6 +29,9 @@ spawn mako -c "$root/mako.conf"
 spawn hypridle -c "$root/hypridle.conf"
 spawn start_wallpaper
 if [[ "${G8D_PREVIEW:-0}" != 1 ]]; then
+    if [[ -f "$root/plugins/sleep_trace.py" ]]; then
+        spawn python3 "$root/plugins/sleep_trace.py" daemon
+    fi
     spawn python3 "$root/plugins/session_power.py" restore
     spawn /usr/lib/hyprpolkitagent/hyprpolkitagent
     # Translate legacy X11 tray icons (Qt/XEmbed, Wine) into StatusNotifier items.

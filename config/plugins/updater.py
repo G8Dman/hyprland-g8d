@@ -10,12 +10,16 @@ import subprocess
 import tarfile
 import tempfile
 import urllib.request
+import urllib.error
 
 REPO='G8Dman/hyprland-g8d'
 ROOT=Path(__file__).resolve().parent.parent
 API='https://api.github.com/repos/'+REPO+'/releases?per_page=100'
+TAGS='https://api.github.com/repos/'+REPO+'/tags?per_page=100'
+BY_TAG='https://api.github.com/repos/'+REPO+'/releases/tags/'
 
 def version(tag):
+    if not isinstance(tag,str):return None
     match=re.fullmatch(r'v(\d+)\.(\d+)\.(\d+)(?:-alpha\.(\d+))?',tag)
     if not match:return None
     major,minor,patch,alpha=match.groups()
@@ -27,7 +31,7 @@ def latest(releases):
     return max(eligible,key=lambda r:version(r['tag_name']))
 
 def fetch(url,path=None,limit=16*1024*1024,timeout=45):
-    request=urllib.request.Request(url,headers={'User-Agent':'hyprland-g8d-updater','Accept':'application/vnd.github+json' if url==API else '*/*'})
+    request=urllib.request.Request(url,headers={'User-Agent':'hyprland-g8d-updater','Accept':'application/vnd.github+json' if url.startswith('https://api.github.com/') else '*/*','Cache-Control':'no-cache'})
     with urllib.request.urlopen(request,timeout=timeout) as response:
         data=response.read(limit+1)
     if len(data)>limit:raise RuntimeError('Ответ сервера превышает допустимый размер')
@@ -42,6 +46,36 @@ def release_assets(release):
         if not assets.get(name, '').startswith(base):
             raise RuntimeError('Релиз ещё не готов: отсутствует архив или контрольная сумма')
     return assets
+
+
+def discover(timeout=45, minimum=None):
+    """The release index can lag behind tags; verify newer tags directly."""
+    listing=json.loads(fetch(API,timeout=timeout))
+    tags=json.loads(fetch(TAGS,timeout=timeout))
+    if not isinstance(listing,list) or not isinstance(tags,list):raise RuntimeError('Некорректный ответ GitHub')
+    published=[]
+    for item in listing:
+        if not isinstance(item,dict) or item.get('draft') or not version(item.get('tag_name','')):continue
+        try:release_assets(item)
+        except RuntimeError:continue
+        published.append(item)
+    best=latest(published) if published else None
+    candidates={item['name'] for item in tags if isinstance(item,dict) and isinstance(item.get('name'),str) and version(item['name'])}
+    if minimum and version(minimum):candidates.add(minimum)
+    for tag in sorted(candidates,key=version,reverse=True):
+        if best and version(tag)<=version(best['tag_name']):break
+        try:release=json.loads(fetch(BY_TAG+tag,timeout=timeout))
+        except urllib.error.HTTPError as exc:
+            if exc.code==404:exc.close();continue
+            raise
+        if not isinstance(release,dict) or release.get('tag_name')!=tag:raise RuntimeError('GitHub вернул другой релиз')
+        if release.get('draft'):continue
+        try:release_assets(release)
+        except RuntimeError:continue
+        return release
+    if best:return best
+    raise RuntimeError('Нет опубликованного релиза с готовыми файлами обновления')
+
 
 def unpack(archive,destination):
     with tarfile.open(archive,'r:gz') as source:
@@ -63,11 +97,13 @@ def update():
         try:fcntl.flock(lock,fcntl.LOCK_EX|fcntl.LOCK_NB)
         except BlockingIOError:raise RuntimeError('Обновление уже выполняется')
         print('Проверяю релизы hyprland-g8d на GitHub…',flush=True)
-        release=latest(json.loads(fetch(API)))
-        tag=release['tag_name']
         current=(ROOT/'VERSION').read_text().strip() if (ROOT/'VERSION').exists() else ''
+        release=discover(minimum=current)
+        tag=release['tag_name']
         if version(current) and version(tag)<=version(current):
-            print('Установлена актуальная версия: '+current);return
+            if version(tag)<version(current):print('GitHub вернул более старый релиз '+tag+'. Установлена '+current+'; понижение версии пропущено.')
+            else:print('Установлена актуальная версия: '+current)
+            return
         name='hyprland-g8d-'+tag+'.tar.gz'
         assets=release_assets(release)
         with tempfile.TemporaryDirectory(prefix='g8d-update-') as directory:
