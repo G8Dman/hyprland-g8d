@@ -108,6 +108,18 @@ class InstallUpgrade(unittest.TestCase):
             self.assertIn('files',(config/'shortcuts.lua').read_text())
             self.assertEqual(len(json.loads((config/'shortcut-recovery-report.json').read_text())),1)
 
+    def test_old_managed_number_modules_are_not_preserved_as_user_extensions(self):
+        with tempfile.TemporaryDirectory() as directory:
+            root=Path(directory);old=root/'old';stage=root/'new';old.mkdir();stage.mkdir()
+            (old/'waybar.json').write_text(json.dumps({'modules-left':['custom/workspace1','custom/ws1','custom/private'],
+              'custom/workspace1':{'exec':'old shipped helper'},'custom/ws1':{'exec':'old bank helper'},'custom/private':{'exec':'user helper'}}))
+            (stage/'waybar.json').write_text(json.dumps({'modules-left':['hyprland/workspaces'],'modules-right':[],'modules-center':[],
+                'hyprland/workspaces':{'workspace-taskbar':{'enable':True}}}))
+            installer.preserve_bar_extensions(old,stage)
+            result=json.loads((stage/'waybar.json').read_text())
+            self.assertEqual(result['modules-left'],['hyprland/workspaces','custom/private'])
+            self.assertNotIn('custom/workspace1',result);self.assertNotIn('custom/ws1',result)
+
     def test_render_failure_restores_previous_config(self):
         with tempfile.TemporaryDirectory() as directory:
             home=Path(directory);config,saved,ordinary=self.fixture(home)

@@ -126,7 +126,9 @@ def preserve_bar_extensions(config, stage):
         current=json.loads((stage/'waybar.json').read_text())
         if not isinstance(previous,dict):return
     except (OSError,ValueError):return
-    removed={'custom/workspace-list','hyprland/workspaces'}
+    removed={'custom/workspace-list','hyprland/workspaces',
+             *(f'custom/workspace{i}' for i in range(1,11)),
+             *(f'custom/ws{i}' for i in range(1,6))}
     extra={name:value for name,value in previous.items() if isinstance(value,dict) and name not in current and name not in removed}
     current.update(extra)
     for section in ('modules-left','modules-center','modules-right'):
