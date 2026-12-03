@@ -2,6 +2,12 @@
 set -euo pipefail
 root="${G8D_CONFIG_DIR:-$HOME/.config/hyprland-g8d}"
 export PATH="$HOME/.local/share/hyprland-g8d/venv/bin:$HOME/.local/bin:$PATH"
+# Per-machine backend overrides, preserved across updates.
+if [[ -f "$root/session.env" ]]; then
+    set -a
+    source "$root/session.env"
+    set +a
+fi
 export G8D_CONFIG_DIR="$root"
 export G8D_SESSION=1
 export XDG_CURRENT_DESKTOP=Hyprland

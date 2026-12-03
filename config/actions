@@ -21,7 +21,7 @@ case "${1:-help}" in
         case "$choice" in
             Блокировка) "$0" lock ;;
             'Выход из сессии') hyprctl dispatch 'hl.dsp.exit()' ;;
-            Сон) systemctl suspend ;;
+            Сон) python3 "$root/plugins/session_power.py" suspend-manual ;;
             Перезагрузка|Выключение)
                 confirm=$(printf 'Отмена\nДа\n' | menu -dmenu -p "$choice?") || exit 0
                 [[ "$confirm" = Да ]] || exit 0

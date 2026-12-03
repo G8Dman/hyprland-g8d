@@ -37,6 +37,8 @@ hl.curve("g8d", { type = "bezier", points = { {0.2, 0.8}, {0.2, 1} } })
 for _, leaf in ipairs({"windows", "fade", "workspaces", "layers", "border"}) do
     hl.animation({ leaf = leaf, enabled = true, speed = 3, bezier = "g8d" })
 end
+-- Do not defer DPMS commits through a fade callback during DRM restoration.
+hl.animation({ leaf = "fadeDpms", enabled = false })
 hl.window_rule({name = "g8d-settings", match = {class = "^g8d-settings$"}, float = true, center = true, size = {"1060", "760"}})
 g8d_bind("settings", "Настройки", "SUPER + CTRL + S", cmd("settings"))
 g8d_bind("projection", "Режим HDMI", "SUPER + P", cmd("projection"))

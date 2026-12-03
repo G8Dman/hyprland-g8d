@@ -72,10 +72,11 @@ class DesktopRegressions(unittest.TestCase):
             self.assertEqual(json.loads(power_profiles.preference_path().read_text()),{'profile':'power-saver'})
 
     def test_locked_suspend_checkpoints_profile_unlocked_never_suspends(self):
-        with patch.object(session_power,'locked',return_value=False),patch.object(session_power,'checkpoint') as checkpoint,patch.object(session_power.subprocess,'run') as run:
+        with tempfile.TemporaryDirectory() as runtime,patch.dict(os.environ,{'XDG_RUNTIME_DIR':runtime}),patch.object(session_power,'locked',return_value=False),patch.object(session_power,'checkpoint') as checkpoint,patch.object(session_power.subprocess,'run') as run:
             session_power.main('suspend');run.assert_not_called();checkpoint.assert_not_called()
-        with patch.object(session_power,'locked',return_value=True),patch.object(session_power,'checkpoint') as checkpoint,patch.object(session_power.subprocess,'run') as run:
-            session_power.main('suspend');checkpoint.assert_called_once();run.assert_called_once_with(['systemctl','suspend'],check=True)
+        with tempfile.TemporaryDirectory() as runtime,patch.dict(os.environ,{'XDG_RUNTIME_DIR':runtime}),patch.object(session_power,'locked',return_value=True),patch.object(session_power,'checkpoint') as checkpoint,patch.object(session_power,'wait_for_outputs',return_value=True),patch.object(session_power,'wake_outputs') as wake,patch.object(session_power.time,'sleep') as sleep,patch.object(session_power,'trace'),patch.object(session_power.subprocess,'run') as run:
+            session_power.main('suspend');checkpoint.assert_called_once();wake.assert_called_once();sleep.assert_called_once_with(5)
+            run.assert_called_once_with(['systemctl','suspend'],check=True)
 
     def test_resume_restores_profile_and_wakes_displays(self):
         with patch.object(session_power,'repair_waybar') as repair,patch.object(session_power,'wait_for_outputs',return_value=True),patch.object(power_profiles,'restore') as restore,patch.object(session_power.subprocess,'run') as run:
@@ -122,5 +123,31 @@ class DesktopRegressions(unittest.TestCase):
                 reload.assert_called_once_with(process)
                 self.assertEqual([call.args[0] for call in run.call_args_list],[['hyprctl','-j','monitors','all'],['hyprctl','-j','layers']]*2)
                 self.assertEqual(trace.call_args.kwargs['missing'],[])
+
+    def test_manual_sleep_starts_lock_and_uses_same_profile_and_display_preparation(self):
+        with tempfile.TemporaryDirectory() as runtime,patch.dict(os.environ,{'XDG_RUNTIME_DIR':runtime}),patch.object(session_power,'locked',side_effect=[False,False,True,True,True]),patch.object(session_power,'checkpoint') as checkpoint,patch.object(session_power,'wait_for_outputs',return_value=True),patch.object(session_power,'wake_outputs') as wake,patch.object(session_power.time,'sleep'),patch.object(session_power,'trace'),patch.object(session_power.subprocess,'Popen') as start,patch.object(session_power.subprocess,'run') as run:
+            session_power.main('suspend-manual');checkpoint.assert_called_once();wake.assert_called_once();start.assert_called_once()
+            self.assertEqual(start.call_args.args[0][-1],'lock')
+            run.assert_called_once_with(['systemctl','suspend'],check=True)
+
+    def test_sleep_is_cancelled_when_monitors_are_not_ready(self):
+        with tempfile.TemporaryDirectory() as runtime,patch.dict(os.environ,{'XDG_RUNTIME_DIR':runtime}),patch.object(session_power,'locked',return_value=True),patch.object(session_power,'checkpoint'),patch.object(session_power,'wait_for_outputs',return_value=False),patch.object(session_power.subprocess,'run') as run:
+            with self.assertRaises(RuntimeError):session_power.main('suspend')
+            run.assert_not_called()
+
+    def test_unlock_during_preparation_cancels_sleep(self):
+        with tempfile.TemporaryDirectory() as runtime,patch.dict(os.environ,{'XDG_RUNTIME_DIR':runtime}),patch.object(session_power,'locked',side_effect=[True,False]),patch.object(session_power,'checkpoint'),patch.object(session_power,'wait_for_outputs',return_value=True),patch.object(session_power,'wake_outputs'),patch.object(session_power.time,'sleep'),patch.object(session_power.subprocess,'run') as run:
+            session_power.main('suspend');run.assert_not_called()
+
+    def test_external_sleep_saves_profile_before_requesting_lock(self):
+        events=[]
+        with patch.object(session_power,'trace'),patch.object(session_power,'checkpoint',side_effect=lambda:events.append('checkpoint')),patch.object(session_power.subprocess,'run',side_effect=lambda *a,**k:events.append('lock')):
+            session_power.main('before-sleep')
+        self.assertEqual(events,['checkpoint','lock'])
+
+    def test_manual_sleep_is_cancelled_if_locker_never_starts(self):
+        with tempfile.TemporaryDirectory() as runtime,patch.dict(os.environ,{'XDG_RUNTIME_DIR':runtime}),patch.object(session_power,'locked',return_value=False),patch.object(session_power.time,'sleep'),patch.object(session_power.subprocess,'Popen'),patch.object(session_power,'checkpoint') as checkpoint,patch.object(session_power.subprocess,'run') as run:
+            with self.assertRaises(RuntimeError):session_power.main('suspend-manual')
+            checkpoint.assert_not_called();run.assert_not_called()
 
 if __name__=='__main__':unittest.main()

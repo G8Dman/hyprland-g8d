@@ -90,6 +90,33 @@ def repair_waybar():
             except psutil.Error:continue
 
 
+
+def suspend_session(manual=False):
+    runtime=Path(os.environ.get('XDG_RUNTIME_DIR') or str(Path.home()/'.cache/hyprland-g8d/runtime'))
+    runtime.mkdir(parents=True,exist_ok=True,mode=0o700)
+    signature=os.environ.get('HYPRLAND_INSTANCE_SIGNATURE','none')
+    with (runtime/('g8d-suspend-'+signature+'.lock')).open('a') as lock:
+        try:fcntl.flock(lock,fcntl.LOCK_EX|fcntl.LOCK_NB)
+        except BlockingIOError:return
+        if not locked():
+            if not manual:return
+            # Use our own lock action so manual sleep also works without hypridle.
+            subprocess.Popen([sys.executable,str(Path(__file__).resolve()),'lock'],stdin=subprocess.DEVNULL)
+            for _ in range(50):
+                if locked():break
+                time.sleep(.1)
+            if not locked():raise RuntimeError('Блокировка не запустилась; сон отменён')
+        best_effort(checkpoint)
+        if not wait_for_outputs():raise RuntimeError('Экраны ещё восстанавливаются; сон отменён')
+        wake_outputs()
+        # Avoid suspending with CRTCs disabled or a hotplug still in progress.
+        time.sleep(5)
+        if not locked():return
+        best_effort(lambda:trace('snapshot','before_suspend'))
+        subprocess.run(['systemctl','suspend'],check=True)
+        best_effort(lambda:trace('record','suspend_command_returned'))
+
+
 def main(action):
     if action=='is-locked':return 0 if locked() else 1
     best_effort(lambda:trace('record','power_hook',phase=action))
@@ -97,12 +124,11 @@ def main(action):
         if locked():return 0
         best_effort(checkpoint)
         os.execlp('hyprlock','hyprlock','-c',str(ROOT/'hyprlock.conf'))
-    elif action=='suspend':
-        if not locked():return 0
+    elif action in ('suspend','suspend-manual'):
+        suspend_session(manual=action=='suspend-manual')
+    elif action=='before-sleep':
         best_effort(checkpoint)
-        best_effort(lambda:trace('snapshot','before_suspend'))
-        subprocess.run(['systemctl','suspend'],check=True)
-        best_effort(lambda:trace('record','suspend_command_returned'))
+        subprocess.run(['loginctl','lock-session'],check=True,timeout=3)
     elif action in ('resume','wake'):
         best_effort(lambda:trace('record','resume_hook_start'))
         # Never reload the compositor while DRM outputs are being recreated.
